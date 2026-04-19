@@ -72,6 +72,7 @@ export function Viewer({
   const containerRef = useRef<HTMLDivElement>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Persistent Refs (Engine)
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -899,6 +900,11 @@ export function Viewer({
 
     // Load New Content
     const config = MODELS[selectedOrgan] || MODELS['heart']; // Fallback safely
+    
+    // Validate model path
+    console.log(`Loading model: ${selectedOrgan} from ${config.path}`);
+    setLoadError(null);
+    
     const loader = new GLTFLoader();
 
     loader.load(config.path, (gltf) => {
@@ -934,9 +940,59 @@ export function Viewer({
 
       gestureGroup.add(model);
       setIsLoading(false);
-    }, undefined, (err) => {
-      console.error("Failed to load model:", err);
-      setIsLoading(false);
+      setLoadError(null);
+    }, 
+    // Progress callback
+    (progress) => {
+      console.log(`Loading ${selectedOrgan}: ${(progress.loaded / progress.total * 100).toFixed(2)}%`);
+    },
+    // Error callback
+    (err) => {
+      console.error(`Failed to load model ${selectedOrgan} from ${config.path}:`, err);
+      setLoadError(`Failed to load ${selectedOrgan} model: ${err.message || 'Unknown error'}`);
+      
+      // Fallback to heart model if loading fails
+      if (selectedOrgan !== 'heart') {
+        console.log('Falling back to heart model...');
+        const fallbackConfig = MODELS['heart'];
+        loader.load(fallbackConfig.path, (gltf) => {
+          const model = gltf.scene;
+          model.scale.copy(fallbackConfig.scale);
+          model.position.copy(fallbackConfig.position);
+          model.rotation.copy(fallbackConfig.rotation);
+          
+          const box = new THREE.Box3().setFromObject(model);
+          const center = box.getCenter(new THREE.Vector3());
+          model.position.sub(center);
+          
+          model.traverse((child: THREE.Object3D) => {
+            if (child instanceof THREE.Mesh) {
+              originalPositionsRef.current.set(child.uuid, child.position.clone());
+              if (child.material) {
+                if (Array.isArray(child.material)) {
+                  child.material.forEach((mat: THREE.Material) => {
+                    mat.side = THREE.DoubleSide;
+                    mat.needsUpdate = true;
+                  });
+                } else {
+                  child.material.side = THREE.DoubleSide;
+                  child.material.needsUpdate = true;
+                }
+              }
+            }
+          });
+          
+          gestureGroup.add(model);
+          setIsLoading(false);
+          setLoadError(null);
+        }, undefined, (fallbackErr) => {
+          console.error('Fallback model also failed:', fallbackErr);
+          setLoadError(`Both ${selectedOrgan} and fallback heart model failed to load`);
+          setIsLoading(false);
+        });
+      } else {
+        setIsLoading(false);
+      }
     });
 
   }, [selectedOrgan]);
@@ -992,6 +1048,30 @@ export function Viewer({
           <div className="flex flex-col items-center gap-4">
             <div className="w-12 h-12 border-4 border-[#00A896] border-t-transparent rounded-full animate-spin" />
             <p className="text-muted-foreground">Loading 3D Model...</p>
+          </div>
+        </div>
+      )}
+      
+      {loadError && !isLoading && (
+        <div className="absolute inset-0 flex items-center justify-center bg-background/90 backdrop-blur-sm z-10">
+          <div className="bg-card border border-red-500/30 rounded-2xl p-6 max-w-md text-center">
+            <div className="text-red-500 text-2xl mb-3">⚠️</div>
+            <h3 className="text-lg font-bold mb-2">Model Loading Failed</h3>
+            <p className="text-muted-foreground mb-4">{loadError}</p>
+            <div className="text-sm text-muted-foreground mb-4">
+              <p>Available models:</p>
+              <ul className="mt-2 space-y-1">
+                <li>• Heart (/heart.glb)</li>
+                <li>• Brain (/newbrain.glb)</li>
+                <li>• Lungs (/models/lungs.glb)</li>
+              </ul>
+            </div>
+            <button 
+              onClick={() => setLoadError(null)}
+              className="px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors"
+            >
+              Try Again
+            </button>
           </div>
         </div>
       )}

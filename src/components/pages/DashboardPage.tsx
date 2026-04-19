@@ -192,7 +192,7 @@ export function DashboardPage({ onNavigate, userName }: DashboardPageProps) {
           {/* Main Content - 2 columns */}
           <div className="lg:col-span-2 space-y-8">
             {/* Recommended for You */}
-            <motion.div
+            {/* <motion.div
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.2 }}
@@ -234,7 +234,7 @@ export function DashboardPage({ onNavigate, userName }: DashboardPageProps) {
                   </motion.div>
                 ))}
               </div>
-            </motion.div>
+            </motion.div> */}
 
             {/* Learning Paths Progress */}
             <motion.div

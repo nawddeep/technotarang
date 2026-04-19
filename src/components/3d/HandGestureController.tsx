@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { Hands, Results } from '@mediapipe/hands';
-import { Camera } from '@mediapipe/camera_utils';
 import { HAND_CONNECTIONS } from '@mediapipe/hands';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -95,7 +94,11 @@ export function HandGestureController({
 
   useEffect(() => {
     if (!enabled) {
-      if (cameraRef.current) { cameraRef.current.stop(); cameraRef.current = null; }
+      if (videoRef.current?.srcObject) {
+        const stream = videoRef.current.srcObject as MediaStream;
+        stream.getTracks().forEach(track => track.stop());
+        videoRef.current.srcObject = null;
+      }
       if (handsRef.current) { handsRef.current.close(); handsRef.current = null; }
       setIsInitialized(false);
       setCurrentGesture('Show your hand');
@@ -131,29 +134,90 @@ export function HandGestureController({
     hands.onResults(onResults);
     handsRef.current = hands;
 
-    if (videoRef.current && mounted) {
-      const camera = new Camera(videoRef.current, {
-        onFrame: async () => {
-          if (videoRef.current && handsRef.current && mounted) {
-            await handsRef.current.send({ image: videoRef.current });
+    const startCamera = async () => {
+      if (!videoRef.current || !mounted) return;
+
+      try {
+        // Request camera permissions with better constraints
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            width: { ideal: 640 },
+            height: { ideal: 480 },
+            facingMode: 'user',
+            frameRate: { ideal: 30 }
+          },
+          audio: false
+        });
+
+        if (!mounted) {
+          stream.getTracks().forEach(track => track.stop());
+          return;
+        }
+
+        videoRef.current.srcObject = stream;
+        videoRef.current.style.display = 'block';
+        
+        // Wait for video to be ready
+        await new Promise(resolve => {
+          if (videoRef.current) {
+            videoRef.current.onloadedmetadata = resolve;
           }
-        },
-        width: 640,
-        height: 480,
-      });
+        });
 
-      camera.start()
-        .then(() => { if (mounted) { setIsInitialized(true); initializingRef.current = false; setError(null); } })
-        .catch(() => { if (mounted) { setIsInitialized(false); initializingRef.current = false; setError('Camera access denied or not available'); } });
+        // Start processing frames
+        const processFrame = async () => {
+          if (!mounted || !videoRef.current || !handsRef.current) return;
+          
+          try {
+            await handsRef.current.send({ image: videoRef.current });
+            requestAnimationFrame(processFrame);
+          } catch (err) {
+            console.error('Error processing frame:', err);
+          }
+        };
 
-      cameraRef.current = camera;
-    }
+        // Start processing
+        processFrame();
+        
+        setIsInitialized(true);
+        initializingRef.current = false;
+        setError(null);
+      } catch (err: any) {
+        console.error('Camera error:', err);
+        if (mounted) {
+          setIsInitialized(false);
+          initializingRef.current = false;
+          if (err.name === 'NotAllowedError') {
+            setError('Camera permission denied. Please allow camera access in browser settings.');
+          } else if (err.name === 'NotFoundError') {
+            setError('No camera found. Please connect a camera.');
+          } else {
+            setError(`Camera error: ${err.message || 'Unknown error'}`);
+          }
+        }
+      }
+    };
+
+    startCamera();
+
+    // Listen for retry events
+    const handleRetry = () => {
+      if (enabled && !isInitialized && !initializingRef.current) {
+        startCamera();
+      }
+    };
+
+    window.addEventListener('retry-camera', handleRetry);
 
     return () => {
       mounted = false;
       initializingRef.current = false;
-      try { cameraRef.current?.stop(); } catch (_) { /* ignore */ }
-      cameraRef.current = null;
+      window.removeEventListener('retry-camera', handleRetry);
+      if (videoRef.current?.srcObject) {
+        const stream = videoRef.current.srcObject as MediaStream;
+        stream.getTracks().forEach(track => track.stop());
+        videoRef.current.srcObject = null;
+      }
       try { handsRef.current?.close(); } catch (_) { /* ignore */ }
       handsRef.current = null;
       setIsInitialized(false);
@@ -449,9 +513,73 @@ export function HandGestureController({
                 {error && (
                   <div className="absolute inset-0 flex items-center justify-center bg-black/80">
                     <div className="text-center px-4">
-                      <div className="text-red-500 text-2xl mb-2">⚠️</div>
-                      <div className="text-white text-sm">{error}</div>
-                      <div className="text-white/60 text-xs mt-1">Check camera permissions</div>
+                      <div className="text-red-500 text-2xl mb-3">📷</div>
+                      <div className="text-white text-sm mb-2">{error}</div>
+                      <div className="text-white/60 text-xs mb-4">Camera is required for gesture control</div>
+                      
+                      <div className="space-y-2">
+                        <div className="space-y-2">
+                          <button
+                            onClick={async () => {
+                              try {
+                                setError('Requesting camera access...');
+                                const stream = await navigator.mediaDevices.getUserMedia({
+                                  video: {
+                                    width: { ideal: 640 },
+                                    height: { ideal: 480 },
+                                    facingMode: 'user'
+                                  },
+                                  audio: false
+                                });
+                                // Close immediately to show we got permission
+                                stream.getTracks().forEach(track => track.stop());
+                                setError(null);
+                                // Restart the camera
+                                if (videoRef.current?.srcObject) {
+                                  const oldStream = videoRef.current.srcObject as MediaStream;
+                                  oldStream.getTracks().forEach(track => track.stop());
+                                }
+                                initializingRef.current = false;
+                                handsRef.current = null;
+                                // Trigger re-initialization
+                                const event = new CustomEvent('retry-camera');
+                                window.dispatchEvent(event);
+                              } catch (err: any) {
+                                if (err.name === 'NotAllowedError') {
+                                  setError('Permission denied. Please allow camera access in browser settings.');
+                                } else {
+                                  setError(`Error: ${err.message || 'Unknown error'}`);
+                                }
+                              }
+                            }}
+                            className="w-full px-4 py-2 bg-blue-500 text-white text-sm rounded-lg hover:bg-blue-600 transition-colors"
+                          >
+                            Allow Camera Access
+                          </button>
+                          
+                          <button
+                            onClick={() => {
+                              // Instructions for macOS Safari/Chrome
+                              const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
+                              const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
+                              
+                              let instructions = '';
+                              if (isMac && isSafari) {
+                                instructions = 'Safari: Safari → Settings → Websites → Camera → Allow for this site';
+                              } else if (isMac) {
+                                instructions = 'Chrome: Chrome → Settings → Privacy and Security → Site Settings → Camera → Allow';
+                              } else {
+                                instructions = 'Browser Settings → Site Permissions → Camera → Allow for this site';
+                              }
+                              
+                              setError(`Permission denied. ${instructions}`);
+                            }}
+                            className="w-full px-4 py-2 bg-gray-700 text-white text-sm rounded-lg hover:bg-gray-600 transition-colors"
+                          >
+                            Show Browser Instructions
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 )}

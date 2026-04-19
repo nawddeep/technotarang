@@ -24,10 +24,7 @@ export function LandingNavbar({ onLogin, onSignup }: LandingNavbarProps) {
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.95 }}
           >
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#00A896] to-[#028090] flex items-center justify-center">
-              <span className="text-white">M</span>
-            </div>
-            <span className="text-[#00A896]">Meducate</span>
+            <span className="text-2xl font-bold text-[#00A896]">सा - AI - ता</span>
           </motion.div>
 
           {/* Right Side Actions */}

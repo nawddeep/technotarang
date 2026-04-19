@@ -66,19 +66,12 @@ export function Navbar({ currentPage, onNavigate, onLogout, userRole = 'student'
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.95 }}
           >
-            <motion.div
-              whileHover={{ rotate: 360 }}
-              transition={{ duration: 0.6 }}
-              className={`w-10 h-10 rounded-2xl bg-gradient-to-br ${gradientClass} flex items-center justify-center shadow-lg`}
-            >
-              <span className="text-white text-lg">M</span>
-            </motion.div>
             <div className="flex items-center gap-2">
               <span
-                className="text-lg font-semibold"
+                className="text-2xl font-bold"
                 style={{ color: primaryColor }}
               >
-                Meducate
+                सा - AI - ता
               </span>
               {userRole === 'educator' && (
                 <motion.span
